@@ -2335,49 +2335,65 @@ with st.sidebar:
 
     st.markdown("---")
     st.markdown("### Navegação")
+    # Menu hierárquico: botões com callbacks, sem expanders aninhados.
     grupos_gps = {
-        "🗺️ Mapa Territorial": ["Visão Regional", "Ficha da Escola", "Cadastro das Unidades", "Rotas e Distâncias", "Cobertura Territorial"],
-        "📋 Planejamento": ["Plano de Trabalho PEC", "Planner Mensal", "Agenda e Calendário"],
-        "📝 Avaliações": ["SARESP", "Prova Paulista", "SAEB", "Avaliação Diagnóstica", "ENEM e Simulados"],
-        "🏫 Frequência Escolar": ["Geral URE", "Escolas", "Turmas"],
-        "💻 Plataformas Digitais": ["Tarefa SP", "Leia SP", "Redação Paulista", "Matific Anos Finais", "Khan Academy", "Speak", "Open English", "Elefante Letrado", "Matific Anos Iniciais", "Alura", "Robótica", "Programação"],
-        "🛡️ Gestão CEC": ["Painel Exclusivo CEC", "Acompanhamentos", "Relatórios", "Administração — Fontes de Dados"],
-        "📚 Diretrizes": ["Diretrizes das Pastas"],
+        "Gestão Territorial": {"Mapa e unidades": ["Visão Regional", "Ficha da Escola", "Cadastro das Unidades"], "Deslocamentos": ["Rotas e Distâncias", "Cobertura Territorial"]},
+        "Planejamento": {"Plano de Trabalho": ["Plano de Trabalho PEC", "Planner Mensal"], "Agenda e Calendário": None},
+        "Avaliações": {"Avaliações externas": ["SARESP", "SAEB", "ENEM e Simulados"], "Avaliações da rede": ["Prova Paulista", "Avaliação Diagnóstica"]},
+        "Frequência Escolar": {"Monitoramento": ["Geral URE", "Escolas", "Turmas"]},
+        "Plataformas Digitais": {"Indicadores por plataforma": ["Tarefa SP", "Leia SP", "Redação Paulista", "Matific Anos Finais", "Khan Academy", "Speak", "Open English", "Elefante Letrado", "Matific Anos Iniciais", "Alura", "Robótica", "Programação"]},
+        "Diretrizes": {"Diretrizes das Pastas": None},
     }
-    if not eh_cec_ou_at:
-        grupos_gps.pop("🛡️ Gestão CEC")
-    if "gps_destino" not in st.session_state:
+    if eh_cec_ou_at:
+        grupos_gps["Gestão CEC"] = {"Monitoramento": ["Painel Exclusivo CEC", "Acompanhamentos", "Relatórios"]}
+        grupos_gps["Gestão do Sistema"] = {"Armazenamento": ["Administração — Fontes de Dados"]}
+    if pasta_atual == "CEC":
+        grupos_gps["Gestão do Sistema"]["Integrações"] = ["Testes de conexão"]
+    destinos_permitidos = {item for grupo in grupos_gps.values() for sub, folhas in grupo.items() for item in (folhas or [sub])}
+    if st.session_state.get("gps_destino") not in destinos_permitidos:
         st.session_state["gps_destino"] = "Visão Regional"
-    for titulo_grupo, subitens in grupos_gps.items():
-        with st.expander(titulo_grupo, expanded=st.session_state["gps_destino"] in subitens):
-            for item in subitens:
-                if st.button(item, key=f"gps_menu_{titulo_grupo}_{item}", use_container_width=True,
-                             type="primary" if st.session_state["gps_destino"] == item else "secondary"):
-                    st.session_state["gps_destino"] = item
+    st.session_state.setdefault("gps_menu_grupo", None)
+    st.session_state.setdefault("gps_menu_sub", None)
+
+    def gps_abrir_grupo(grupo):
+        st.session_state["gps_menu_grupo"] = None if st.session_state["gps_menu_grupo"] == grupo else grupo
+        st.session_state["gps_menu_sub"] = None
+
+    def gps_abrir_sub(sub):
+        st.session_state["gps_menu_sub"] = None if st.session_state["gps_menu_sub"] == sub else sub
+
+    def gps_escolher_destino(item):
+        st.session_state["gps_destino"] = item
+
+    st.markdown("""<style>
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_g_"] button {background:#506650!important;color:white!important;border:1px solid #506650!important;border-radius:3px!important;justify-content:flex-start;min-height:36px;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_g_"] button p {color:white!important;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_s_"] button {background:#f0f2ef!important;color:#344638!important;border:0!important;border-radius:2px!important;justify-content:flex-start;padding-left:16px;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_s_"] button[kind="primary"] {background:#cbdcc7!important;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_l_"] button {background:white!important;color:#344638!important;border:0!important;border-left:4px solid #b8c9b3!important;border-radius:0!important;justify-content:flex-start;padding-left:24px;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_l_"] button[kind="primary"] {background:#e5eee1!important;border-left-color:#506650!important;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_"] button p {font-size:13px;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_"] button:hover {outline:1px solid #82977e!important;}
+    </style>""", unsafe_allow_html=True)
+    for i, (grupo, subgrupos) in enumerate(grupos_gps.items()):
+        aberto = st.session_state["gps_menu_grupo"] == grupo
+        with st.container(key=f"gpsnav_g_{i}"):
+            st.button(("▾ " if aberto else "▸ ") + grupo, key=f"gps_g_{i}", use_container_width=True, on_click=gps_abrir_grupo, args=(grupo,))
+        if aberto:
+            for j, (sub, folhas) in enumerate(subgrupos.items()):
+                expandido = st.session_state["gps_menu_sub"] == sub
+                with st.container(key=f"gpsnav_s_{i}_{j}"):
+                    st.button((("▾ " if expandido else "▸ ") if folhas else "") + sub, key=f"gps_s_{i}_{j}", use_container_width=True, type="primary" if (expandido if folhas else st.session_state["gps_destino"] == sub) else "secondary", on_click=gps_abrir_sub if folhas else gps_escolher_destino, args=(sub,))
+                if folhas and expandido:
+                    for k, item in enumerate(folhas):
+                        with st.container(key=f"gpsnav_l_{i}_{j}_{k}"):
+                            st.button(item, key=f"gps_l_{i}_{j}_{k}", use_container_width=True, type="primary" if st.session_state["gps_destino"] == item else "secondary", on_click=gps_escolher_destino, args=(item,))
     destino_gps = st.session_state["gps_destino"]
-    # A ficha deve persistir ao navegar; limpar apenas ao voltar explicitamente ao mapa.
-    pagina_gps = ("🗺️ Mapa Territorial" if destino_gps in grupos_gps["🗺️ Mapa Territorial"] else
+    territoriais = [item for folhas in grupos_gps["Gestão Territorial"].values() for item in folhas]
+    pagina_gps = ("🗺️ Mapa Territorial" if destino_gps in territoriais else
                   "📁 Fontes de Dados" if destino_gps == "Administração — Fontes de Dados" else
                   "📋 Planejamento e Indicadores")
     st.markdown("---")
-    if st.button("🔄 Sincronizar Planilhas & Drive", use_container_width=True):
-        st.cache_data.clear()
-        st.rerun()
-    # Integração experimental isolada: não alimenta indicadores oficiais.
-    if eh_cec_ou_at and st.secrets.get("gps_lab", None):
-        with st.expander("Integração Drive — LAB", expanded=False):
-            st.caption("Teste técnico com dados fictícios; sem alterar os indicadores.")
-            if st.button("Testar conexão LAB", key="gps_teste_hibrido_lab"):
-                try:
-                    from gps_integracao import consultar_visitas_lab
-                    import time as tempo_lab
-                    inicio_lab = tempo_lab.perf_counter()
-                    resultado_lab = consultar_visitas_lab()
-                    duracao_lab = tempo_lab.perf_counter() - inicio_lab
-                    st.success("Conexão com a base LAB confirmada.")
-                    st.caption(f"Consulta externa: {resultado_lab['tempo_externo']:.3f} s | Consulta atual: {duracao_lab:.6f} s")
-                except Exception:
-                    st.error("Não foi possível consultar a base experimental.")
     if st.button("🚪 Sair / Trocar Usuário", use_container_width=True):
         st.session_state["autenticado"] = False
         st.rerun()
@@ -3990,9 +4006,44 @@ if pagina_gps == "🗺️ Mapa Territorial":
         st.caption("A quilometragem documentada é uma estimativa do trajeto URE → escolas com termo → URE, não uma medição de deslocamento efetivo. Termos novos passam a integrar os cálculos quando forem carregados pelo GPS.")
     st.stop()
 
+if destino_gps == "Testes de conexão":
+    if pasta_atual != "CEC":
+        st.error("Acesso restrito ao CEC.")
+        st.stop()
+    st.title("Gestão do Sistema — Integrações")
+    st.caption("Ambiente experimental. Nenhum indicador real será publicado por estes testes.")
+    if st.button("Testar conexão LAB", key="gps_teste_hibrido_lab"):
+        try:
+            from gps_integracao import consultar_visitas_lab, limpar_cache_lab
+            limpar_cache_lab()
+            resultado_lab = consultar_visitas_lab()
+            st.success("Conexão com a base fictícia LAB confirmada.")
+            st.caption(f"Consulta externa: {resultado_lab['tempo_externo']:.3f} s")
+        except Exception:
+            st.error("Não foi possível consultar a base experimental.")
+    if st.button("Testar conexão da frequência V7.3", key="gps_teste_freq_v73"):
+        try:
+            from gps_integracao import testar_conexao_frequencia
+            with st.spinner("Validando comunicação e bloqueio de publicação..."):
+                resultado = testar_conexao_frequencia()
+            testes = resultado.get("testes", [])
+            for teste in testes:
+                (st.success if teste.get("aprovado") else st.error)(teste.get("teste", "Teste") + (": APROVADO" if teste.get("aprovado") else ": FALHOU"))
+            if resultado.get("status") == "OK" and len(testes) == 3 and all(t.get("aprovado") for t in testes):
+                st.success("3/3 testes externos aprovados. Publicação bloqueada.")
+                st.caption(f"Tempo total: {resultado.get('tempo_segundos', 0)} s")
+            else:
+                st.error("Conexão ou bloqueio não confirmado. Mantenha a publicação desativada.")
+        except Exception:
+            st.error("Não foi possível executar o teste externo.")
+    st.stop()
+
 if pagina_gps == "📁 Fontes de Dados":
     st.title("📁 Fontes de Dados — GPS URE Miracatu")
     st.caption("Inventário de arquivos nas pastas do Drive. A listagem não importa nem consolida resultados automaticamente.")
+    if st.button("Sincronizar Planilhas & Drive", key="gps_sync_legado"):
+        st.cache_data.clear()
+        st.rerun()
     fonte = st.selectbox("Fonte", list(PASTAS_FONTES_GPS), key="gps_fonte_drive")
     pasta_id = PASTAS_FONTES_GPS[fonte]
     st.link_button("Abrir pasta no Google Drive", f"https://drive.google.com/drive/folders/{pasta_id}")
