@@ -2366,24 +2366,32 @@ with st.sidebar:
         st.session_state["gps_destino"] = item
 
     st.markdown("""<style>
-    [data-testid="stSidebar"] [class*="st-key-gpsnav_g_"] button {background:#506650!important;color:white!important;border:1px solid #506650!important;border-radius:3px!important;justify-content:flex-start;min-height:36px;}
-    [data-testid="stSidebar"] [class*="st-key-gpsnav_g_"] button p {color:white!important;}
-    [data-testid="stSidebar"] [class*="st-key-gpsnav_s_"] button {background:#f0f2ef!important;color:#344638!important;border:0!important;border-radius:2px!important;justify-content:flex-start;padding-left:16px;}
-    [data-testid="stSidebar"] [class*="st-key-gpsnav_s_"] button[kind="primary"] {background:#cbdcc7!important;}
-    [data-testid="stSidebar"] [class*="st-key-gpsnav_l_"] button {background:white!important;color:#344638!important;border:0!important;border-left:4px solid #b8c9b3!important;border-radius:0!important;justify-content:flex-start;padding-left:24px;}
-    [data-testid="stSidebar"] [class*="st-key-gpsnav_l_"] button[kind="primary"] {background:#e5eee1!important;border-left-color:#506650!important;}
-    [data-testid="stSidebar"] [class*="st-key-gpsnav_"] button p {font-size:13px;}
-    [data-testid="stSidebar"] [class*="st-key-gpsnav_"] button:hover {outline:1px solid #82977e!important;}
+    [data-testid="stSidebar"] [data-testid="stVerticalBlock"]:has(> [class*="st-key-gpsnav_"]) {row-gap:0!important;gap:0!important;}
+    [data-testid="stSidebar"] [data-testid="stElementContainer"]:has([class*="st-key-gpsnav_"]) {margin:0!important;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_"] button {display:flex!important;align-items:center!important;justify-content:flex-start!important;text-align:left!important;width:100%!important;min-height:42px;border-radius:0!important;margin:0!important;box-shadow:none!important;border:0!important;border-bottom:1px solid #dce5d7!important;padding:9px 12px!important;gap:8px!important;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_"] button p {font-size:14px!important;text-align:left!important;line-height:1.3!important;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_g_"] button {background:#387324!important;color:#fff!important;min-height:50px;font-weight:700!important;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_g_"] button p {color:#fff!important;font-weight:700!important;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_s_"] button {background:#f0f3ed!important;color:#30452a!important;padding-left:13px!important;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_s_"] button[kind="primary"] {background:#c3deb5!important;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_s_"][class*="_direct"] button[kind="primary"] {border-left:4px solid #387324!important;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_l_"] button {background:#fff!important;color:#344638!important;border-left:4px solid #c3deb5!important;padding-left:24px!important;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_l_"] button[kind="primary"] {background:#eaf2e5!important;border-left-color:#387324!important;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_"][class*="_closed"] button::after,
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_"][class*="_open"] button::after {content:'';display:block;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);margin-left:auto;margin-right:5px;flex-shrink:0;}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_"][class*="_open"] button::after {transform:rotate(45deg);}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_"] button:hover {filter:brightness(.96);}
+    [data-testid="stSidebar"] [class*="st-key-gpsnav_"] button:focus-visible {outline:2px solid #82977e!important;outline-offset:-3px!important;}
     </style>""", unsafe_allow_html=True)
     for i, (grupo, subgrupos) in enumerate(grupos_gps.items()):
         aberto = st.session_state["gps_menu_grupo"] == grupo
-        with st.container(key=f"gpsnav_g_{i}"):
-            st.button(("▾ " if aberto else "▸ ") + grupo, key=f"gps_g_{i}", use_container_width=True, on_click=gps_abrir_grupo, args=(grupo,))
+        with st.container(key=f"gpsnav_g_{i}_{'open' if aberto else 'closed'}"):
+            st.button(grupo, key=f"gps_g_{i}", use_container_width=True, on_click=gps_abrir_grupo, args=(grupo,))
         if aberto:
             for j, (sub, folhas) in enumerate(subgrupos.items()):
                 expandido = st.session_state["gps_menu_sub"] == sub
-                with st.container(key=f"gpsnav_s_{i}_{j}"):
-                    st.button((("▾ " if expandido else "▸ ") if folhas else "") + sub, key=f"gps_s_{i}_{j}", use_container_width=True, type="primary" if (expandido if folhas else st.session_state["gps_destino"] == sub) else "secondary", on_click=gps_abrir_sub if folhas else gps_escolher_destino, args=(sub,))
+                with st.container(key=f"gpsnav_s_{i}_{j}_{('open' if expandido else 'closed') if folhas else 'direct'}"):
+                    st.button(sub, key=f"gps_s_{i}_{j}", use_container_width=True, type="primary" if (expandido if folhas else st.session_state["gps_destino"] == sub) else "secondary", on_click=gps_abrir_sub if folhas else gps_escolher_destino, args=(sub,))
                 if folhas and expandido:
                     for k, item in enumerate(folhas):
                         with st.container(key=f"gpsnav_l_{i}_{j}_{k}"):
