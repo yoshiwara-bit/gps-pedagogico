@@ -115,13 +115,13 @@ def gps_exibir_pp_escola(codigo):
         col.metric(rotulo, (f"{v:.1f}%" if campo.endswith("_pct") else f"{v:.0f}") if pd.notna(v) else "—")
     disciplinas = {"mat_pct":"Matemática","port_pct":"Língua Portuguesa","ing_pct":"Inglês","hist_pct":"História","geo_pct":"Geografia","cie_pct":"Ciências","filo_pct":"Filosofia","soc_pct":"Sociologia","bio_pct":"Biologia","fis_pct":"Física","qui_pct":"Química"}
     linhas=[{"Componente":rot,"Acertos (%)":r.get(campo)} for campo,rot in disciplinas.items() if campo in r.index and pd.notna(r.get(campo))]
-    if linhas:st.dataframe(pd.DataFrame(linhas),hide_index=True,use_container_width=True)
+    if linhas: gps_tabela_pp(pd.DataFrame(linhas))
     turmas=gps_prova_paulista_local("turmas")
     if not turmas.empty:
         sub=turmas[turmas["codigo_seduc"]==str(codigo).strip()]
         if not sub.empty:
             st.markdown("##### Resultados por turma")
-            st.dataframe(sub.drop(columns=["codigo_seduc","escola","ano","bimestre"],errors="ignore"),hide_index=True,use_container_width=True)
+            gps_tabela_pp(sub.drop(columns=["escola"], errors="ignore"))
     st.caption("Fonte: planilhas oficiais enviadas — Prova Paulista, 3º bimestre/2026. Valores em percentual de acertos; não representam níveis de proficiência SARESP.")
 
 def gps_cor_farol(codigo):
@@ -177,7 +177,12 @@ def gps_exibir_saresp_2025(codigo):
         st.info("SARESP 2025: escola não localizada com segurança pelo código SEDUC.")
         return
     st.caption("Fonte: SARESP 2025.xlsx · Notas por componente e ano/série. Não equivalem ao Farol SARESP 2026.")
-    st.dataframe(escola[["componente", "etapa", "nota"]].rename(columns={"componente":"Componente", "etapa":"Ano/série ou consolidado", "nota":"Nota SARESP 2025"}), hide_index=True, use_container_width=True)
+    if escola.duplicated(["componente", "etapa"]).any():
+        st.warning("Há registros repetidos por componente e etapa; exibidos sem consolidação automática.")
+        gps_tabela_visual(escola[["componente", "etapa", "nota"]].rename(columns={"componente":"Componente", "etapa":"Ano/série", "nota":"Nota"}), notas=("Nota",))
+    else:
+        quadro = escola.pivot(index="componente", columns="etapa", values="nota").reset_index().rename(columns={"componente":"Componente"})
+        gps_tabela_visual(quadro, notas=tuple(c for c in quadro.columns if c != "Componente"))
 
 # --- CONFIGURAÇÃO DA PÁGINA ---
 st.set_page_config(page_title="GPS — Guia Pedagógico Semanal", page_icon="🧭", layout="wide")
@@ -1479,29 +1484,63 @@ def cor_farol_percentual(valor, tipo="AVALIACAO"):
             "background-color: #C8E6C9; color: #1B5E20; font-weight: bold;" if numero < 90 else
             "background-color: #BBDEFB; color: #0D47A1; font-weight: bold;")
 
-def gps_tabela_frequencia(quadro):
-    """Apresentação compacta; não altera os valores usados nos cálculos."""
+def gps_tabela_visual(quadro, tipo="NEUTRO", percentuais=(), inteiros=(), notas=(), compactar_turma=False):
+    """Renderização GPS 2.1, exclusivamente de apresentação."""
     from html import escape
     quadro = quadro.copy()
-    partes = ['<table style="border-collapse:collapse;width:auto;font-size:13px;margin:6px 0 12px">']
-    partes.append('<thead><tr>' + ''.join(f'<th style="text-align:center;padding:6px 12px;border-bottom:1px solid #aab4aa">{escape(str(c))}</th>' for c in quadro.columns) + '</tr></thead><tbody>')
+    if quadro.empty:
+        st.caption("Sem registros disponíveis.")
+        return
+    css = """<style>.gps21-wrap{overflow-x:auto;margin:6px 0 14px}.gps21-wrap table.gps21{width:100%;border:0!important;border-collapse:collapse!important;font-size:13px;line-height:1.35;background:transparent!important}.gps21-wrap table.gps21 th,.gps21-wrap table.gps21 td{border:0!important;border-bottom:1px solid #e1e7df!important;padding:8px 10px!important;background:transparent!important;vertical-align:middle!important}.gps21-wrap table.gps21 th{font-size:11px;font-weight:600;color:#68766a;white-space:nowrap}.gps21-wrap table.gps21 tr:last-child td{border-bottom:0!important}.gps21-pill{display:inline-block;min-width:65px;padding:5px 8px;border-radius:5px;font-weight:600;white-space:nowrap}</style>"""
+    partes = [css, '<div class="gps21-wrap"><table class="gps21"><thead><tr>']
+    numericas = set(percentuais) | set(inteiros) | set(notas)
+    for c in quadro.columns:
+        alinhamento = 'center' if c in numericas else 'left'
+        partes.append(f'<th style="text-align:{alinhamento}">{escape(str(c))}</th>')
+    partes.append('</tr></thead><tbody>')
     for _, linha in quadro.iterrows():
         partes.append('<tr>')
         for c in quadro.columns:
             v = linha[c]
-            estilo = 'padding:4px 12px;border-bottom:1px solid #dce2dc;'
-            if c == 'Frequência (%)':
-                n = pd.to_numeric(v, errors='coerce')
-                valido = pd.notna(n) and 0 <= n <= 100
-                texto = f'{n:.1f}%'.replace('.', ',') if valido else '—'
-                estilo += 'text-align:center;' + (cor_farol_percentual(n, 'FREQUENCIA') if valido else 'background-color:#eeeeee;color:#666666;')
-            else:
-                texto = '—' if pd.isna(v) else str(v)
-                if c == 'Matrículas ativas': estilo += 'text-align:center;'
-            partes.append(f'<td style="{estilo}">{escape(texto)}</td>')
+            texto = '—' if pd.isna(v) else str(v)
+            alinhamento = 'center' if c in numericas else 'left'
+            estilo = ''
+            if c in numericas:
+                n = pd.to_numeric(str(v).replace('%','').replace(',','.'), errors='coerce')
+                valido = pd.notna(n) and np.isfinite(n)
+                if c in percentuais:
+                    valido = valido and 0 <= n <= 100
+                    texto = f'{n:.1f}%'.replace('.', ',') if valido else '—'
+                    if not valido: estilo = 'background:#eeeeee;color:#666666;'
+                    elif tipo == 'FREQUENCIA':
+                        estilo = 'background:#f7dadd;color:#a12832;' if n < 85 else 'background:#f9edbd;color:#80621c;' if n < 90 else 'background:#dceee0;color:#356c46;'
+                    elif tipo == 'PP' and c not in ('Participação (%)',):
+                        estilo = 'background:#f7dadd;color:#a12832;' if n <= 40 else 'background:#f9edbd;color:#80621c;' if n <= 60 else 'background:#dceee0;color:#356c46;' if n <= 80 else 'background:#dce9fa;color:#28558c;'
+                elif c in inteiros:
+                    texto = str(int(n)) if valido and n >= 0 and float(n).is_integer() else '—'
+                else:
+                    texto = f'{n:.1f}'.replace('.', ',') if valido else '—'
+            elif compactar_turma and c == 'Turma' and texto != '—':
+                m = re.match(r'^\s*(\d{1,2})\s*[º°oªa]?\s*(?:ANO|SÉRIE|SERIE)?\s*[-–]?\s*([A-Z])\b', texto, re.I)
+                if m: texto = f'{m.group(1)}º {m.group(2).upper()}'
+            conteudo = escape(texto)
+            if estilo: conteudo = f'<span class="gps21-pill" style="{estilo}">{conteudo}</span>'
+            partes.append(f'<td style="text-align:{alinhamento}">{conteudo}</td>')
         partes.append('</tr>')
-    partes.append('</tbody></table>')
+    partes.append('</tbody></table></div>')
     st.markdown(''.join(partes), unsafe_allow_html=True)
+
+
+def gps_tabela_frequencia(quadro):
+    gps_tabela_visual(quadro, tipo="FREQUENCIA", percentuais=("Frequência (%)",), inteiros=("Matrículas ativas", "Alunos"), compactar_turma=True)
+
+
+def gps_tabela_pp(quadro):
+    nomes = {"escola":"Escola", "turma":"Turma", "total_alunos":"Alunos", "participacao_pct":"Participação (%)", "acertos_pct":"Acertos (%)", "port_pct":"Língua Portuguesa", "mat_pct":"Matemática", "ing_pct":"Inglês", "hist_pct":"História", "geo_pct":"Geografia", "cie_pct":"Ciências", "filo_pct":"Filosofia", "soc_pct":"Sociologia", "bio_pct":"Biologia", "fis_pct":"Física", "qui_pct":"Química"}
+    quadro = quadro.drop(columns=["codigo_seduc", "ano", "bimestre"], errors="ignore")
+    percentuais = [nomes.get(c,c) for c in quadro.columns if str(c).endswith("_pct") or c == "Acertos (%)"]
+    gps_tabela_visual(quadro.rename(columns=nomes), tipo="PP", percentuais=percentuais, inteiros=("Alunos",), compactar_turma=True)
+
 
 def estilo_celula_farol(val):
     return cor_farol_percentual(val, "AVALIACAO")
@@ -2883,10 +2922,10 @@ def gps_ficha_escola(registro, agenda, termos, data_referencia=None, cadastro=No
                     c1,c2 = st.columns(2)
                     with c1:
                         st.markdown("**3 menores frequências**")
-                        gps_tabela_frequencia(validos.head(3))
+                        gps_tabela_frequencia(validos.head(3).rename(columns={"Matrículas ativas":"Alunos"}))
                     with c2:
                         st.markdown("**3 maiores frequências**")
-                        gps_tabela_frequencia(validos.tail(3).iloc[::-1])
+                        gps_tabela_frequencia(validos.tail(3).iloc[::-1].rename(columns={"Matrículas ativas":"Alunos"}))
             else:
                 st.info("Sem frequência por turma para o período selecionado.")
         elif grupo == "📊 Avaliações":
@@ -2894,6 +2933,8 @@ def gps_ficha_escola(registro, agenda, termos, data_referencia=None, cadastro=No
             if subitem in _logos_av: gps_logo(_logos_av[subitem], largura=125)
             if subitem == "SARESP":
                 gps_exibir_saresp_2025(codigo)
+            elif subitem == "Prova Paulista":
+                gps_exibir_pp_escola(codigo)
             else:
                 cartao("📊 " + subitem, "—", "Sem dados oficiais sincronizados", "purple")
         elif grupo == "💻 Plataformas Digitais":
@@ -2966,7 +3007,9 @@ def gps_ficha_escola(registro, agenda, termos, data_referencia=None, cadastro=No
             else:
                 rec = dados[dados["plataforma"].astype(str).str.casefold()==subitem.casefold()] if not dados.empty else pd.DataFrame()
                 if rec.empty: cartao("💻 " + subitem,"—","Aguardando dados oficiais", "teal")
-                else: st.dataframe(rec.drop(columns=["codigo_seduc"],errors="ignore"),hide_index=True,use_container_width=True)
+                else:
+                    quadro_plat = rec.drop(columns=["codigo_seduc"], errors="ignore")
+                    gps_tabela_visual(quadro_plat, percentuais=tuple(c for c in quadro_plat if str(c).endswith("_pct")), inteiros=("acessos", "atividades_realizadas"))
         elif subitem == "Matrículas e turmas":
             if _matriculas_ficha is not None:
                 cartao("🏫 Matrículas ativas", f"{int(_matriculas_ficha):,}".replace(",", "."), "Base consolidada de frequência escolar 2026", "blue")
@@ -4644,7 +4687,7 @@ if destino_gps in ("SARESP", "Prova Paulista", "SAEB", "Avaliação Diagnóstica
             st.markdown("### Prova Paulista — 3º bimestre de 2026 · URE Miracatu")
             _pp_visao = st.radio("Visualização da Prova Paulista", ["Geral URE", "Escola", "Turmas"], horizontal=True, key="gps_pp_visao_local")
             if _pp_visao == "Geral URE":
-                st.dataframe(_pp_regional[[c for c in ["escola", "codigo_seduc", "total_alunos", "participacao_pct", "acertos_pct", "port_pct", "mat_pct"] if c in _pp_regional]], hide_index=True, use_container_width=True)
+                gps_tabela_pp(_pp_regional[[c for c in ["escola", "total_alunos", "participacao_pct", "acertos_pct", "port_pct", "mat_pct"] if c in _pp_regional]])
             else:
                 _pp_escolas = dict(zip(_pp_regional["codigo_seduc"], _pp_regional["escola"]))
                 _pp_codigo = st.selectbox("Escola", list(_pp_escolas), format_func=lambda c: _pp_escolas[c], key="gps_pp_escola_local")
@@ -4654,7 +4697,7 @@ if destino_gps in ("SARESP", "Prova Paulista", "SAEB", "Avaliação Diagnóstica
                     _pp_turmas = gps_prova_paulista_local("turmas")
                     _pp_turmas = _pp_turmas[_pp_turmas["codigo_seduc"] == _pp_codigo] if not _pp_turmas.empty else pd.DataFrame()
                     if _pp_turmas.empty: st.info("Sem dados de turmas vinculados a esta escola.")
-                    else: st.dataframe(_pp_turmas.drop(columns=["codigo_seduc", "escola", "ano", "bimestre"], errors="ignore"), hide_index=True, use_container_width=True)
+                    else: gps_tabela_pp(_pp_turmas.drop(columns=["escola"], errors="ignore"))
         else:
             st.info("Prova Paulista: publique os arquivos CSV no GitHub para visualizar os resultados.")
 
