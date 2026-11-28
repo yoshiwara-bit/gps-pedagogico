@@ -1479,6 +1479,30 @@ def cor_farol_percentual(valor, tipo="AVALIACAO"):
             "background-color: #C8E6C9; color: #1B5E20; font-weight: bold;" if numero < 90 else
             "background-color: #BBDEFB; color: #0D47A1; font-weight: bold;")
 
+def gps_tabela_frequencia(quadro):
+    """Apresentação compacta; não altera os valores usados nos cálculos."""
+    from html import escape
+    quadro = quadro.copy()
+    partes = ['<table style="border-collapse:collapse;width:auto;font-size:13px;margin:6px 0 12px">']
+    partes.append('<thead><tr>' + ''.join(f'<th style="text-align:center;padding:6px 12px;border-bottom:1px solid #aab4aa">{escape(str(c))}</th>' for c in quadro.columns) + '</tr></thead><tbody>')
+    for _, linha in quadro.iterrows():
+        partes.append('<tr>')
+        for c in quadro.columns:
+            v = linha[c]
+            estilo = 'padding:4px 12px;border-bottom:1px solid #dce2dc;'
+            if c == 'Frequência (%)':
+                n = pd.to_numeric(v, errors='coerce')
+                valido = pd.notna(n) and 0 <= n <= 100
+                texto = f'{n:.1f}%'.replace('.', ',') if valido else '—'
+                estilo += 'text-align:center;' + (cor_farol_percentual(n, 'FREQUENCIA') if valido else 'background-color:#eeeeee;color:#666666;')
+            else:
+                texto = '—' if pd.isna(v) else str(v)
+                if c == 'Matrículas ativas': estilo += 'text-align:center;'
+            partes.append(f'<td style="{estilo}">{escape(texto)}</td>')
+        partes.append('</tr>')
+    partes.append('</tbody></table>')
+    st.markdown(''.join(partes), unsafe_allow_html=True)
+
 def estilo_celula_farol(val):
     return cor_farol_percentual(val, "AVALIACAO")
 
@@ -2193,7 +2217,7 @@ def gps_frequencia_local():
         dados = dados[dados["frequencia_pct"].between(0, 100)].drop_duplicates("codigo_seduc", keep="last")
         return pd.DataFrame({
             "Tipo_Indicador": "FREQUENCIA", "Subcategoria": "Frequência Escolar",
-            "Periodo": "Consolidado 2026 (arquivo local)", "Nivel_Granularidade": "ESCOLA",
+            "Periodo": dados["periodo"].fillna("Período não confirmado").values if "periodo" in dados else "Período não confirmado (arquivo local)", "Nivel_Granularidade": "ESCOLA",
             "Escola": dados["escola"].values, "Turma": "Consolidado da Escola",
             "Estudante": "Consolidado Escola", "Professor": "", "Recomposicao": "",
             "Componente": "Frequência", "Proficiencia_Pct": dados["frequencia_pct"].values,
@@ -2827,22 +2851,11 @@ def gps_ficha_escola(registro, agenda, termos, data_referencia=None, cadastro=No
                     return pd.DataFrame()
                 d = pd.read_csv(p, dtype={"codigo_seduc": str, "id_turma": str}, encoding="utf-8-sig")
                 d["frequencia_pct"] = pd.to_numeric(d["frequencia_pct"], errors="coerce")
-                return d.dropna(subset=["frequencia_pct"])
-            @st.cache_data(ttl=300, show_spinner=False)
-            def _gps_ler_prova_turmas():
-                p = pathlib.Path(__file__).resolve().parent / "GPS_prova_paulista_2026_3b_turmas.csv"
-                if not p.is_file():
-                    return pd.DataFrame()
-                d = pd.read_csv(p, dtype={"codigo_seduc": str}, encoding="utf-8-sig")
-                d["acertos_pct"] = pd.to_numeric(d["acertos_pct"], errors="coerce")
-                return d.dropna(subset=["acertos_pct"])
+                return d
             _freq_t = _gps_ler_turmas_frequencia()
-            _prova_t = _gps_ler_prova_turmas()
             _cod = str(codigo).strip()
             if not _freq_t.empty:
                 _freq_t = _freq_t[_freq_t["codigo_seduc"].str.strip() == _cod].copy()
-            if not _prova_t.empty:
-                _prova_t = _prova_t[_prova_t["codigo_seduc"].str.strip() == _cod].copy()
             _periodos_reais = sorted(_freq_t["periodo"].dropna().astype(str).unique().tolist()) if not _freq_t.empty else []
             if _periodo_freq == "Semana" and _periodos_reais:
                 _periodo_escolhido = st.selectbox("Semana disponível", _periodos_reais,
@@ -2854,49 +2867,28 @@ def gps_ficha_escola(registro, agenda, termos, data_referencia=None, cadastro=No
                 _freq_t = pd.DataFrame()
             elif not _periodos_reais:
                 st.info("Arquivo de frequência por turma não disponível para esta escola.")
-            def _gps_ranking_turmas(df, coluna, titulo, legenda):
-                st.markdown("**" + titulo + "**")
-                if df.empty:
-                    st.caption("Sem dados oficiais para este recorte.")
-                    return
-                base = df[["turma", coluna]].dropna().copy()
-                base = base.sort_values([coluna, "turma"], ascending=[True, True])
-                if base.empty:
-                    st.caption("Sem valores disponíveis.")
-                    return
-                c1, c2 = st.columns(2)
-                with c1:
-                    st.markdown("**3 prioritárias (menores resultados)**")
-                    st.dataframe(base.head(3).rename(columns={coluna: legenda}),
-                                 hide_index=True, use_container_width=True)
-                with c2:
-                    st.markdown("**3 destaques (maiores resultados)**")
-                    st.dataframe(base.tail(3).sort_values(coluna, ascending=False).rename(columns={coluna: legenda}),
-                                 hide_index=True, use_container_width=True)
+            st.caption("Farol: abaixo de 85% · 85% a menos de 90% · 90% ou mais. Cinza: sem dado válido.")
             if subitem == "Frequência geral":
-                if not _freq_t.empty and "matriculas_ativas" in _freq_t:
-                    _pesos = pd.to_numeric(_freq_t["matriculas_ativas"], errors="coerce").fillna(0)
-                    _media = (_freq_t["frequencia_pct"] * _pesos).sum() / _pesos.sum() if _pesos.sum() else _freq_t["frequencia_pct"].mean()
-                    cartao("👥 Frequência geral", f"{_media:.1f}%".replace(".", ","),
-                           _periodo_escolhido, "blue")
+                if _periodo_freq == "Semana" and _periodos_reais:
+                    st.info("Consolidado oficial da escola não vinculado a esta semana na base local. Consulte os resultados por turma.")
                 elif _periodo_freq == "Semana" and _frequencia_ficha is not None:
-                    cartao("👥 Frequência consolidada", f"{_frequencia_ficha:.1f}%".replace(".", ","),
-                           "Período não identificado na base consolidada", "blue")
-            else:
+                    st.caption("Consolidado local — período não confirmado")
+                    gps_tabela_frequencia(pd.DataFrame({"Frequência (%)": [_frequencia_ficha]}))
+            elif not _freq_t.empty:
+                quadro = _freq_t[[c for c in ["turma", "frequencia_pct", "matriculas_ativas"] if c in _freq_t]].sort_values("frequencia_pct", na_position="last").rename(columns={"turma":"Turma", "frequencia_pct":"Frequência (%)", "matriculas_ativas":"Matrículas ativas"})
                 if subitem == "Frequência por turma":
-                    st.markdown("**Todas as turmas — frequência**")
-                    if not _freq_t.empty:
-                        st.dataframe(_freq_t[["turma", "frequencia_pct", "matriculas_ativas"]]
-                                     .sort_values("frequencia_pct")
-                                     .rename(columns={"turma": "Turma", "frequencia_pct": "Frequência (%)",
-                                                      "matriculas_ativas": "Matrículas ativas"}),
-                                     hide_index=True, use_container_width=True)
-                    else:
-                        st.info("Sem frequência por turma para o período selecionado.")
-                _gps_ranking_turmas(_freq_t, "frequencia_pct", "Frequência escolar", "Frequência (%)")
-                _gps_ranking_turmas(_prova_t, "acertos_pct", "Desempenho — Prova Paulista (3º bimestre/2026)", "Acertos (%)")
-                st.caption("A Prova Paulista informa percentual de acertos, não proficiência SARESP. "
-                           "Os rankings são independentes e não misturam as duas medidas.")
+                    gps_tabela_frequencia(quadro)
+                else:
+                    validos = quadro[quadro["Frequência (%)"].between(0, 100)]
+                    c1,c2 = st.columns(2)
+                    with c1:
+                        st.markdown("**3 menores frequências**")
+                        gps_tabela_frequencia(validos.head(3))
+                    with c2:
+                        st.markdown("**3 maiores frequências**")
+                        gps_tabela_frequencia(validos.tail(3).iloc[::-1])
+            else:
+                st.info("Sem frequência por turma para o período selecionado.")
         elif grupo == "📊 Avaliações":
             _logos_av = {"SARESP":"SARESP", "SAEB":"SAEB", "Avaliação Diagnóstica":"Avaliação Diagnóstica", "ENEM e Simulados":"ENEM", "Prova Paulista":"Prova Paulista 3º B"}
             if subitem in _logos_av: gps_logo(_logos_av[subitem], largura=125)
@@ -4517,7 +4509,8 @@ def gps_rankings_frequencia(dados, nome_coluna):
     quadro = dados[[nome_coluna, "Proficiencia_Pct"]].copy()
     quadro["Proficiencia_Pct"] = pd.to_numeric(quadro["Proficiencia_Pct"], errors="coerce")
     quadro = quadro.dropna(subset=[nome_coluna, "Proficiencia_Pct"])
-    quadro = quadro.groupby(nome_coluna, as_index=False)["Proficiencia_Pct"].mean()
+    quadro = quadro.drop_duplicates()
+    quadro = quadro[~quadro.duplicated(nome_coluna, keep=False)]
     if quadro.empty:
         return
     esquerda, direita = st.columns(2)
@@ -4531,26 +4524,11 @@ def gps_rankings_frequencia(dados, nome_coluna):
                 st.markdown(f"{i}º {farol} **{linha[nome_coluna]}** — **{valor:.1f}%**".replace(".", ",") if False else f"{i}º {farol} **{linha[nome_coluna]}** — **{valor:.1f}%**")
 
 def gps_quadro_frequencia(dados, incluir_turma=False):
-    """Quadro compacto, com farol real e sem preencher turmas por inferência."""
     if dados.empty:
         return
-    campos = (["Turma"] if incluir_turma and "Turma" in dados.columns else []) + ["Periodo", "Proficiencia_Pct"]
-    campos = [c for c in campos if c in dados.columns]
-    quadro = dados[campos].copy()
-    quadro = quadro.rename(columns={"Turma": "Turma", "Periodo": "Período", "Proficiencia_Pct": "Frequência (%)"})
-    if "Frequência (%)" in quadro:
-        quadro["Frequência (%)"] = pd.to_numeric(quadro["Frequência (%)"], errors="coerce")
-    st.caption("Farol da frequência: 🔴 abaixo de 85% · 🟡 de 85% a menos de 90% · 🟢 90% ou mais")
-    if "Frequência (%)" in quadro:
-        estilizado = quadro.style.format({"Frequência (%)": lambda x: f"{x:.1f}%".replace(".", ",") if pd.notna(x) else "—"})
-        estilizado = estilizado.map(lambda x: cor_farol_percentual(x, "FREQUENCIA"), subset=["Frequência (%)"])
-        estilizado = estilizado.set_properties(subset=["Frequência (%)"], **{"text-align": "center"})
-        st.dataframe(estilizado, hide_index=True, use_container_width=False,
-                     column_config={"Período": st.column_config.TextColumn("Período", width="medium"),
-                                    "Turma": st.column_config.TextColumn("Turma", width="medium"),
-                                    "Frequência (%)": st.column_config.TextColumn("Frequência (%)", width="small")})
-    else:
-        st.dataframe(quadro, hide_index=True, use_container_width=False)
+    campos = (["Turma"] if incluir_turma else ["Escola"]) + ["Periodo", "Proficiencia_Pct"]
+    quadro = dados[[c for c in campos if c in dados.columns]].rename(columns={"Periodo":"Período", "Proficiencia_Pct":"Frequência (%)"})
+    gps_tabela_frequencia(quadro)
 
 
 def gps_linhas_turmas(por_escola):
@@ -4573,12 +4551,17 @@ def gps_tres_visoes(df, identificador, titulo, metrica="Indicador (%)", cadastro
     if visao == "Geral URE":
         if identificador == "frequencia" and "Nivel_Granularidade" in base:
             nivel_escola = base[base["Nivel_Granularidade"].eq("ESCOLA")]
-            if not nivel_escola.empty:
-                base = nivel_escola
+            base = nivel_escola
         st.markdown(f"#### Geral da URE — {titulo}")
         if base.empty:
             st.info("Ainda não há resultados disponíveis para esta seleção.")
             return
+        if identificador == "frequencia":
+            base = base.drop_duplicates(subset=["Escola", "Periodo", "Proficiencia_Pct"])
+            conflitos = base.duplicated(["Escola", "Periodo"], keep=False)
+            if conflitos.any():
+                st.warning("Escolas com versões conflitantes foram excluídas deste resumo até validação.")
+                base = base[~conflitos]
         valores = pd.to_numeric(base.get("Proficiencia_Pct", pd.Series(dtype=float)), errors="coerce")
         escolas_validas = base.get("Escola", pd.Series(dtype=str)).dropna().astype(str).nunique()
         st.metric("Escolas com dados", escolas_validas)
@@ -4594,7 +4577,7 @@ def gps_tres_visoes(df, identificador, titulo, metrica="Indicador (%)", cadastro
             if identificador == "frequencia":
                 gps_rankings_frequencia(quadro, "Escola")
                 quadro = gps_ordem_frequencia(quadro, "Escola")
-                st.dataframe(quadro.rename(columns={"Proficiencia_Pct": "Frequência (%)"}).style.format({"Frequência (%)": "{:.1f}%"}).map(lambda x: cor_farol_percentual(x, "FREQUENCIA"), subset=["Frequência (%)"]), hide_index=True, use_container_width=False)
+                gps_tabela_frequencia(quadro.rename(columns={"Proficiencia_Pct": "Frequência (%)"}))
             else:
                 st.dataframe(quadro.rename(columns={"Proficiencia_Pct": metrica}).sort_values("Escola"), hide_index=True, use_container_width=True)
         return
@@ -4773,10 +4756,10 @@ if destino_gps in ("Geral URE", "Escolas", "Turmas"):
     else:
         df_fr = df_fr[df_fr["Periodo"].fillna("").str.contains("Consolidado 2026|Acumulado", case=False, regex=True)].copy()
     subs_fr_drive = sorted(df_fr["Periodo"].dropna().unique().tolist()) if not df_fr.empty else []
-    per_fr_sel = st.selectbox("Selecione o Período / Subpasta de Frequência:", ["Todos os Períodos"] + subs_fr_drive, key="sel_subpasta_frequencia")
+    per_fr_sel = st.selectbox("Período de referência:", subs_fr_drive or ["Sem período validado"], index=len(subs_fr_drive)-1 if subs_fr_drive else 0, key="sel_subpasta_frequencia")
 
     df_fr_filt = df_fr.copy()
-    if not df_fr_filt.empty and per_fr_sel != "Todos os Períodos":
+    if not df_fr_filt.empty:
         df_fr_filt = df_fr_filt[df_fr_filt["Periodo"] == per_fr_sel]
 
     gps_tres_visoes(df_fr_filt, "frequencia", f"Frequência Escolar ({per_fr_sel})", "Frequência média (%)")
