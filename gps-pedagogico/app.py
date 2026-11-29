@@ -2382,20 +2382,32 @@ with st.sidebar:
     [data-testid="stSidebar"] [class*="st-key-gpsnav_"][class*="_open"] button::after {transform:rotate(45deg);}
     [data-testid="stSidebar"] [class*="st-key-gpsnav_"] button:hover {filter:brightness(.96);}
     [data-testid="stSidebar"] [class*="st-key-gpsnav_"] button:focus-visible {outline:2px solid #82977e!important;outline-offset:-3px!important;}
+    [data-testid="stSidebar"] .st-key-gpsnav_stack, [data-testid="stSidebar"] .st-key-gpsnav_stack [data-testid="stVerticalBlock"], [data-testid="stSidebar"] .st-key-gpsnav_stack [data-testid="stVerticalBlockBorderWrapper"] {gap:0!important;row-gap:0!important;margin:0!important;padding:0!important;}
+    [data-testid="stSidebar"] .st-key-gpsnav_stack [data-testid="stElementContainer"], [data-testid="stSidebar"] .st-key-gpsnav_stack [data-testid="stButton"] {margin:0!important;padding:0!important;min-height:0!important;}
+    [data-testid="stSidebar"] .st-key-gpsnav_stack {border-radius:5px 5px 0 0;overflow:hidden;}
+    [data-testid="stSidebar"] .st-key-gpsnav_stack button {justify-content:flex-start!important;align-items:center!important;text-align:left!important;min-height:0!important;height:44px!important;padding:0 12px!important;}
+    [data-testid="stSidebar"] .st-key-gpsnav_stack button > div, [data-testid="stSidebar"] .st-key-gpsnav_stack button [data-testid="stMarkdownContainer"] {flex:1 1 auto!important;width:auto!important;min-width:0!important;display:block!important;text-align:left!important;justify-content:flex-start!important;}
+    [data-testid="stSidebar"] .st-key-gpsnav_stack button p {margin:0!important;text-align:left!important;font-size:14px!important;}
+    [data-testid="stSidebar"] .st-key-gpsnav_stack [class*="st-key-gpsnav_g_"] button {height:50px!important;}
+    [data-testid="stSidebar"] .st-key-gpsnav_stack [class*="st-key-gpsnav_s_"] button {height:49px!important;}
+    [data-testid="stSidebar"] .st-key-gpsnav_stack [class*="st-key-gpsnav_s_"][class*="_open"] button {background:#c3deb5!important;}
+    [data-testid="stSidebar"] .st-key-gpsnav_stack [class*="st-key-gpsnav_l_"] button {height:41px!important;padding-left:24px!important;}
+    [data-testid="stSidebar"] .st-key-gpsnav_stack [class*="st-key-gpsnav_l_"] button p {font-size:13px!important;}
     </style>""", unsafe_allow_html=True)
-    for i, (grupo, subgrupos) in enumerate(grupos_gps.items()):
-        aberto = st.session_state["gps_menu_grupo"] == grupo
-        with st.container(key=f"gpsnav_g_{i}_{'open' if aberto else 'closed'}"):
-            st.button(grupo, key=f"gps_g_{i}", use_container_width=True, on_click=gps_abrir_grupo, args=(grupo,))
-        if aberto:
-            for j, (sub, folhas) in enumerate(subgrupos.items()):
-                expandido = st.session_state["gps_menu_sub"] == sub
-                with st.container(key=f"gpsnav_s_{i}_{j}_{('open' if expandido else 'closed') if folhas else 'direct'}"):
-                    st.button(sub, key=f"gps_s_{i}_{j}", use_container_width=True, type="primary" if (expandido if folhas else st.session_state["gps_destino"] == sub) else "secondary", on_click=gps_abrir_sub if folhas else gps_escolher_destino, args=(sub,))
-                if folhas and expandido:
-                    for k, item in enumerate(folhas):
-                        with st.container(key=f"gpsnav_l_{i}_{j}_{k}"):
-                            st.button(item, key=f"gps_l_{i}_{j}_{k}", use_container_width=True, type="primary" if st.session_state["gps_destino"] == item else "secondary", on_click=gps_escolher_destino, args=(item,))
+    with st.container(key="gpsnav_stack"):
+        for i, (grupo, subgrupos) in enumerate(grupos_gps.items()):
+            aberto = st.session_state["gps_menu_grupo"] == grupo
+            with st.container(key=f"gpsnav_g_{i}_{'open' if aberto else 'closed'}"):
+                st.button(grupo, key=f"gps_g_{i}", use_container_width=True, on_click=gps_abrir_grupo, args=(grupo,))
+            if aberto:
+                for j, (sub, folhas) in enumerate(subgrupos.items()):
+                    expandido = st.session_state["gps_menu_sub"] == sub
+                    with st.container(key=f"gpsnav_s_{i}_{j}_{('open' if expandido else 'closed') if folhas else 'direct'}"):
+                        st.button(sub, key=f"gps_s_{i}_{j}", use_container_width=True, type="primary" if (expandido if folhas else st.session_state["gps_destino"] == sub) else "secondary", on_click=gps_abrir_sub if folhas else gps_escolher_destino, args=(sub,))
+                    if folhas and expandido:
+                        for k, item in enumerate(folhas):
+                            with st.container(key=f"gpsnav_l_{i}_{j}_{k}"):
+                                st.button(item, key=f"gps_l_{i}_{j}_{k}", use_container_width=True, type="primary" if st.session_state["gps_destino"] == item else "secondary", on_click=gps_escolher_destino, args=(item,))
     destino_gps = st.session_state["gps_destino"]
     territoriais = [item for folhas in grupos_gps["Gestão Territorial"].values() for item in folhas]
     pagina_gps = ("🗺️ Mapa Territorial" if destino_gps in territoriais else
